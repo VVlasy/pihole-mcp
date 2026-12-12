@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -121,8 +122,11 @@ func (c *Client) RunUpdate(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("open SSH session: %w", err)
 	}
 	defer func() { _ = session.Close() }()
-	session.Stdout = out
-	session.Stderr = out
+	// Stdout and stderr are copied by separate goroutines, so they must not
+	// share an unsynchronised writer.
+	w := &lockedWriter{w: out}
+	session.Stdout = w
+	session.Stderr = w
 
 	if err := session.Run(updateCommand); err != nil {
 		if ctx.Err() != nil {
@@ -184,4 +188,17 @@ func (c *Client) dnsHost() (string, error) {
 		return "", errors.New("cannot derive a DNS address from the instance URL")
 	}
 	return u.Hostname(), nil
+}
+
+// lockedWriter serialises writes from concurrent goroutines. It deliberately
+// has no ReadFrom, so io.Copy goes through Write and the lock.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
