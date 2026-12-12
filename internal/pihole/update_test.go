@@ -3,13 +3,16 @@ package pihole
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/pem"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +29,8 @@ type fakeSSHServer struct {
 	commands chan string
 }
 
-func newFakeSSHServer(t *testing.T, authorized ssh.PublicKey, output string, exitCode uint32) *fakeSSHServer {
+// extraHostKeys are offered in addition to the Ed25519 key that pin trusts.
+func newFakeSSHServer(t *testing.T, authorized ssh.PublicKey, output string, exitCode uint32, extraHostKeys ...ssh.Signer) *fakeSSHServer {
 	t.Helper()
 	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -45,6 +49,9 @@ func newFakeSSHServer(t *testing.T, authorized ssh.PublicKey, output string, exi
 		},
 	}
 	cfg.AddHostKey(hostKey)
+	for _, k := range extraHostKeys {
+		cfg.AddHostKey(k)
+	}
 
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -148,6 +155,26 @@ func TestRunUpdate(t *testing.T) {
 		}
 	})
 
+	t.Run("only the pinned key type is negotiated", func(t *testing.T) {
+		// OpenSSH servers hold ECDSA, RSA and Ed25519 host keys. x/crypto/ssh
+		// prefers ECDSA by default, so a known_hosts file that pins only the
+		// Ed25519 key failed with "knownhosts: key mismatch".
+		ecdsaPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ecdsaKey, err := ssh.NewSignerFromKey(ecdsaPriv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := newFakeSSHServer(t, clientPub, "  [i] Everything is up to date!\n", 0, ecdsaKey)
+		pin(t, knownHosts, srv)
+		if err := updateClient(srv.addr, keyFile, knownHosts).RunUpdate(context.Background(), &bytes.Buffer{}); err != nil {
+			t.Fatalf("RunUpdate: %v", err)
+		}
+		<-srv.commands
+	})
+
 	t.Run("non-zero exit is an error", func(t *testing.T) {
 		srv := newFakeSSHServer(t, clientPub, "  [✗] Update failed\n", 1)
 		pin(t, knownHosts, srv)
@@ -191,6 +218,19 @@ func pin(t *testing.T, knownHosts string, srv *fakeSSHServer) {
 	line := knownhosts.Line([]string{knownhosts.Normalize(srv.addr)}, srv.hostKey.PublicKey()) //nolint:misspell // x/crypto API name
 	if err := os.WriteFile(knownHosts, []byte(line+"\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAlgorithmsForKeyType(t *testing.T) {
+	cases := map[string][]string{
+		ssh.KeyAlgoED25519:  {ssh.KeyAlgoED25519},
+		ssh.KeyAlgoECDSA256: {ssh.KeyAlgoECDSA256},
+		ssh.KeyAlgoRSA:      {ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256},
+	}
+	for keyType, want := range cases {
+		if got := algorithmsForKeyType(keyType); !slices.Equal(got, want) {
+			t.Errorf("algorithmsForKeyType(%q) = %v, want %v", keyType, got, want)
+		}
 	}
 }
 
