@@ -78,6 +78,15 @@ type InstanceConfig struct {
 
 	// Password is the admin password or application password for the Pi-hole API.
 	Password string
+
+	// SSHAddr, from <prefix>_SSH_ADDR, is the host[:port] of an SSH account on
+	// the Pi-hole host whose authorized_keys entry forces `pihole -up`. Empty
+	// means pihole_action_update is not available for this instance.
+	SSHAddr string
+
+	// SSHUser, from <prefix>_SSH_USER, is the SSH login. Defaults to
+	// "pihole-update".
+	SSHUser string
 }
 
 // Config holds the Pi-hole MCP server configuration.
@@ -136,6 +145,15 @@ type Config struct {
 	// connections. Off by default; intended only for instances serving
 	// self-signed certificates.
 	TLSSkipVerify bool
+
+	// SSHKeyFile, from PIHOLE_SSH_KEY_FILE, is the private key used for
+	// pihole_action_update. Required when any instance sets <prefix>_SSH_ADDR.
+	SSHKeyFile string
+
+	// SSHKnownHostsFile, from PIHOLE_SSH_KNOWN_HOSTS, pins the Pi-hole hosts'
+	// SSH host keys. Required alongside SSHKeyFile; host keys are never
+	// accepted unverified.
+	SSHKnownHostsFile string
 
 	// BackupDir, from PIHOLE_BACKUP_DIR, is the only directory the teleporter
 	// tools write backups to and import them from. Empty means backups go to
@@ -239,6 +257,12 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("PIHOLE_BACKUP_DIR must be a directory (%s is not)", v)
 		}
 		cfg.BackupDir = filepath.Clean(v)
+	}
+
+	cfg.SSHKeyFile = strings.TrimSpace(os.Getenv("PIHOLE_SSH_KEY_FILE"))
+	cfg.SSHKnownHostsFile = strings.TrimSpace(os.Getenv("PIHOLE_SSH_KNOWN_HOSTS"))
+	if err := validateSSH(cfg); err != nil {
+		return nil, err
 	}
 
 	if v := os.Getenv("PIHOLE_READ_ONLY"); v != "" {
@@ -381,7 +405,17 @@ func loadInstance(prefix, name string) (InstanceConfig, error) {
 	if !ok {
 		return InstanceConfig{}, fmt.Errorf("%s_PASSWORD is required (set to empty string for no-password Pi-hole instances)", prefix)
 	}
-	return InstanceConfig{Name: name, URL: rawURL, Password: pw}, nil
+	sshUser := strings.TrimSpace(os.Getenv(prefix + "_SSH_USER"))
+	if sshUser == "" {
+		sshUser = defaultSSHUser
+	}
+	return InstanceConfig{
+		Name:     name,
+		URL:      rawURL,
+		Password: pw,
+		SSHAddr:  strings.TrimSpace(os.Getenv(prefix + "_SSH_ADDR")),
+		SSHUser:  sshUser,
+	}, nil
 }
 
 // parseList splits a comma-separated environment value, trimming each entry and
@@ -537,6 +571,43 @@ func validateInstanceName(name string) error {
 	for _, r := range name {
 		if unicode.IsControl(r) {
 			return fmt.Errorf("%q contains a control character", name)
+		}
+	}
+	return nil
+}
+
+// defaultSSHUser is the login pihole_action_update uses when <prefix>_SSH_USER
+// is unset: a dedicated account whose only permitted action is the forced
+// `pihole -up` command.
+const defaultSSHUser = "pihole-update"
+
+// validateSSH checks the pihole_action_update settings as a group. Setting an
+// SSH address without a key and pinned host keys would register a tool that
+// can only fail, so it is rejected at startup where the message can name the
+// variable.
+func validateSSH(cfg *Config) error {
+	anyAddr := false
+	for _, ic := range cfg.Instances {
+		if ic.SSHAddr != "" {
+			anyAddr = true
+			break
+		}
+	}
+	if !anyAddr {
+		return nil
+	}
+	if cfg.SSHKeyFile == "" {
+		return fmt.Errorf("PIHOLE_SSH_KEY_FILE is required when an instance sets _SSH_ADDR")
+	}
+	if cfg.SSHKnownHostsFile == "" {
+		return fmt.Errorf("PIHOLE_SSH_KNOWN_HOSTS is required when an instance sets _SSH_ADDR; host keys are never accepted unverified")
+	}
+	for _, f := range []struct{ name, path string }{
+		{"PIHOLE_SSH_KEY_FILE", cfg.SSHKeyFile},
+		{"PIHOLE_SSH_KNOWN_HOSTS", cfg.SSHKnownHostsFile},
+	} {
+		if _, err := os.Stat(f.path); err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
 		}
 	}
 	return nil

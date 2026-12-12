@@ -88,12 +88,16 @@ func main() {
 func newRegistry(cfg *config.Config) *pihole.Registry {
 	instances := make([]pihole.InstanceConfig, len(cfg.Instances))
 	for i, ic := range cfg.Instances {
-		instances[i] = pihole.InstanceConfig{Name: ic.Name, URL: ic.URL, Password: ic.Password}
+		instances[i] = pihole.InstanceConfig{
+			Name: ic.Name, URL: ic.URL, Password: ic.Password,
+			SSHAddr: ic.SSHAddr, SSHUser: ic.SSHUser,
+		}
 	}
 	return pihole.NewRegistry(instances,
 		pihole.WithTimeout(cfg.RequestTimeout),
 		pihole.WithRetry(cfg.MaxRetries, cfg.RetryMaxDelay),
 		pihole.WithTLSSkipVerify(cfg.TLSSkipVerify),
+		pihole.WithSSHCredentials(cfg.SSHKeyFile, cfg.SSHKnownHostsFile),
 	)
 }
 

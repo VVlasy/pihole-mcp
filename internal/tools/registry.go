@@ -28,6 +28,7 @@ func RegisterAll(s *server.MCPServer, r *pihole.Registry) {
 	RegisterLists(s, r)
 	RegisterConfig(s, r)
 	RegisterActions(s, r)
+	RegisterUpdate(s, r)
 	RegisterNetwork(s, r)
 	RegisterDHCP(s, r)
 	RegisterLogs(s, r)

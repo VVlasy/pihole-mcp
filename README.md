@@ -239,6 +239,27 @@ To manage more than one Pi-hole, configure numbered instances instead of `PIHOLE
 
 Every tool then accepts an optional `instance` argument, and every result is labelled with the instance it came from. Omit the argument to target the first instance; pass a name to target a specific one; pass `instance=all` on a read-only tool (e.g. `pihole_padd`, `pihole_stats_summary`) to query every instance concurrently and get back a single structured aggregate (per-instance results plus a success/failure summary, so one slow or unreachable instance no longer fails the whole call). State-changing tools require a single named instance. `PIHOLE_URL` and `PIHOLE_1_URL` are mutually exclusive.
 
+### Updating Pi-hole over SSH
+
+The Pi-hole v6 API cannot update Pi-hole itself; only `pihole -up` in a root shell can. `pihole_action_update` reaches it over SSH, and appears only when at least one instance sets an SSH address.
+
+| Variable | Description |
+|----------|-------------|
+| `PIHOLE_<n>_SSH_ADDR` (or `PIHOLE_SSH_ADDR`) | `host[:port]` of the Pi-hole host. Port defaults to 22. Also the address DNS is probed on. |
+| `PIHOLE_<n>_SSH_USER` (or `PIHOLE_SSH_USER`) | SSH login. Defaults to `pihole-update`. |
+| `PIHOLE_SSH_KEY_FILE` | Private key file (unencrypted, OpenSSH or PEM). Required with any `_SSH_ADDR`. |
+| `PIHOLE_SSH_KNOWN_HOSTS` | known_hosts file pinning every host's key. Required; unknown host keys are always refused. |
+
+What runs is decided on the Pi, not by this server: restrict the key in the account's `authorized_keys` to the one command, so a leaked key can do nothing else:
+
+```text
+restrict,command="sudo -n /usr/local/bin/pihole -up",from="10.0.0.0/24" ssh-ed25519 AAAA... pihole-mcp
+```
+
+with a sudoers entry allowing exactly that command (`pihole-update ALL=(root) NOPASSWD: /usr/local/bin/pihole -up`).
+
+The tool requires `confirm=true`, runs one update at a time across all instances, refuses to start unless every *other* instance answers DNS (so the last working resolver is never taken down), and after the update waits up to 90 seconds for DNS to answer again. Update instances one by one and start the next only after the previous one reports DNS answering.
+
 ### Keeping instances in sync
 
 When you run more than one Pi-hole, two extra tools appear for keeping them aligned:
@@ -537,6 +558,7 @@ The tables below are a summary; the full generated reference with every paramete
 | `pihole_action_restart_dns` | Restart FTL DNS resolver |
 | `pihole_action_flush_logs` | Flush the query log |
 | `pihole_action_flush_network` | Flush the network table (Pi-hole v6.3+) |
+| `pihole_action_update` | Run `pihole -up` over SSH, one instance at a time (only when [configured](#updating-pi-hole-over-ssh)) |
 | `pihole_network_devices/gateway/info/routes/interfaces` | Network device and interface discovery |
 | `pihole_network_delete_device` | Remove a stale network device record |
 | `pihole_dhcp_leases/delete_lease` | DHCP lease management |

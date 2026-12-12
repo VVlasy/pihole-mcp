@@ -10,6 +10,9 @@ type InstanceConfig struct {
 	Name     string
 	URL      string
 	Password string
+	// SSHAddr and SSHUser enable RunUpdate for this instance (update.go).
+	SSHAddr string
+	SSHUser string
 }
 
 // Registry holds one or more named Pi-hole clients. The first instance in
@@ -30,7 +33,7 @@ func NewRegistry(instances []InstanceConfig, opts ...Option) *Registry {
 		order:   make([]string, 0, len(instances)),
 	}
 	for _, ic := range instances {
-		clientOpts := append([]Option{WithName(ic.Name)}, opts...)
+		clientOpts := append([]Option{WithName(ic.Name), withSSHTarget(ic.SSHAddr, ic.SSHUser)}, opts...)
 		r.clients[ic.Name] = New(ic.URL, ic.Password, clientOpts...)
 		r.order = append(r.order, ic.Name)
 	}
