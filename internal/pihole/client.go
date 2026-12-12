@@ -28,6 +28,8 @@ type Client struct {
 	retry      RetryPolicy
 	// restartWait bounds AwaitRestart; zero means restartWaitTimeout.
 	restartWait time.Duration
+	// ssh is the update channel for RunUpdate (update.go); nil when unset.
+	ssh *sshTarget
 	// locks serialises this server's read-then-write sequences (locks.go).
 	locks keyedMutex
 	mu    sync.RWMutex

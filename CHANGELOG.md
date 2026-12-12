@@ -8,6 +8,10 @@ The release body on GitHub for each tagged version is sourced from the matching 
 
 ## [Unreleased]
 
+### Added
+
+- `pihole_action_update` runs `pihole -up` on a Pi-hole host over SSH, since the v6 API cannot update Pi-hole itself. It appears only when an instance sets `PIHOLE_<n>_SSH_ADDR` (with `PIHOLE_SSH_KEY_FILE` and `PIHOLE_SSH_KNOWN_HOSTS`), verifies host keys against the pinned file, requires `confirm=true`, runs one update at a time, refuses while any other instance is not answering DNS, and waits for DNS to answer again afterwards.
+
 ## [v0.10.0] - 2026-11-02
 
 ### Highlights
