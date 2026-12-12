@@ -2,12 +2,15 @@ package pihole
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -92,18 +95,25 @@ func (c *Client) RunUpdate(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("load SSH known hosts: %w", err)
 	}
 
-	cfg := &ssh.ClientConfig{
-		User:            t.user,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyCallback: hostKeys,
-		Timeout:         15 * time.Second,
-	}
-
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", t.addr)
 	if err != nil {
 		return fmt.Errorf("connect to %s: %w", t.addr, err)
 	}
+
+	algos, err := pinnedHostKeyAlgorithms(hostKeys, t.addr, conn.RemoteAddr())
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	cfg := &ssh.ClientConfig{
+		User:              t.user,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback:   hostKeys,
+		HostKeyAlgorithms: algos,
+		Timeout:           15 * time.Second,
+	}
+
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, t.addr, cfg)
 	if err != nil {
 		_ = conn.Close()
@@ -135,6 +145,59 @@ func (c *Client) RunUpdate(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("pihole -up failed: %w", err)
 	}
 	return nil
+}
+
+// pinnedHostKeyAlgorithms returns the host key algorithms to offer to addr:
+// those of the keys pinned for it in known_hosts.
+//
+// Without this list, x/crypto/ssh offers its default order, which puts ECDSA
+// ahead of Ed25519. A server that holds both keys then presents its ECDSA key,
+// and a known_hosts file that pins only the Ed25519 key (as `ssh-keyscan -t
+// ed25519` writes it) fails with "knownhosts: key mismatch" although the
+// pinned key is correct.
+//
+// The keys are found by asking the known_hosts callback about a key that
+// cannot match: its KeyError lists every key pinned for the address, using
+// the callback's own host matching (hashed names and patterns included).
+func pinnedHostKeyAlgorithms(hostKeys ssh.HostKeyCallback, addr string, remote net.Addr) ([]string, error) {
+	_, probe, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate host key probe: %w", err)
+	}
+	probeKey, err := ssh.NewPublicKey(probe.Public())
+	if err != nil {
+		return nil, fmt.Errorf("generate host key probe: %w", err)
+	}
+
+	var keyErr *knownhosts.KeyError
+	if err := hostKeys(addr, remote, probeKey); !errors.As(err, &keyErr) {
+		return nil, fmt.Errorf("check pinned host keys for %s: %w", addr, err)
+	}
+	if len(keyErr.Want) == 0 {
+		// Nothing is pinned for addr. Leave the default list: the handshake
+		// then refuses the server's key as unknown.
+		return nil, nil
+	}
+
+	var algos []string
+	for _, k := range keyErr.Want {
+		for _, a := range algorithmsForKeyType(k.Key.Type()) {
+			if !slices.Contains(algos, a) {
+				algos = append(algos, a)
+			}
+		}
+	}
+	return algos, nil
+}
+
+// algorithmsForKeyType maps a host key type to the signature algorithms that
+// can verify it. An RSA key signs with SHA-2; the SHA-1 "ssh-rsa" algorithm
+// is not offered.
+func algorithmsForKeyType(keyType string) []string {
+	if keyType == ssh.KeyAlgoRSA {
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
+	}
+	return []string{keyType}
 }
 
 // dnsPort is the port ProbeDNS queries. A variable only so tests can point it
