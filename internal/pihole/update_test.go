@@ -46,7 +46,7 @@ func newFakeSSHServer(t *testing.T, authorized ssh.PublicKey, output string, exi
 	}
 	cfg.AddHostKey(hostKey)
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func clientKeyFiles(t *testing.T, addr string, hostKey ssh.PublicKey) (ssh.Publi
 		t.Fatal(err)
 	}
 	knownHosts := filepath.Join(dir, "known_hosts")
-	line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, hostKey)
+	line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, hostKey) //nolint:misspell // x/crypto API name
 	if err := os.WriteFile(knownHosts, []byte(line+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestRunUpdate(t *testing.T) {
 // pin rewrites knownHosts to trust srv's host key.
 func pin(t *testing.T, knownHosts string, srv *fakeSSHServer) {
 	t.Helper()
-	line := knownhosts.Line([]string{knownhosts.Normalize(srv.addr)}, srv.hostKey.PublicKey())
+	line := knownhosts.Line([]string{knownhosts.Normalize(srv.addr)}, srv.hostKey.PublicKey()) //nolint:misspell // x/crypto API name
 	if err := os.WriteFile(knownHosts, []byte(line+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestWithSSHTargetDefaultsPort(t *testing.T) {
 }
 
 func TestProbeDNS(t *testing.T) {
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := (&net.ListenConfig{}).ListenPacket(context.Background(), "udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
