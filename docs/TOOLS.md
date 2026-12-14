@@ -68,7 +68,7 @@ Enable or disable DNS blocking. With a timer, Pi-hole switches to the opposite s
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `blocking` | boolean | Yes | True to enable blocking, false to disable. |
-| `timer` | number | No | Seconds until Pi-hole switches to the opposite state. Omit for a permanent change. |
+| `timer` | number (min 1) | No | Seconds until Pi-hole switches to the opposite state, 1 or more. Omit for a permanent change. |
 
 ## Local DNS
 
@@ -985,7 +985,7 @@ Toolset: `sessions`
 
 *read-only*
 
-List active API sessions: remote address, user agent, and expiry. Useful for detecting unauthorised access.
+List active API sessions: remote address, user agent, and expiry. Useful for detecting unauthorised access. From FTL v6.9, an application password can list sessions only while webserver.api.app_sudo is on.
 
 _No parameters._
 
@@ -993,7 +993,7 @@ _No parameters._
 
 *destructive*
 
-Revoke an active API session by ID. Refuses to revoke the session this server is using.
+Revoke an active API session by ID. Refuses to revoke the session this server is using. From FTL v6.9, an application password can end sessions only while webserver.api.app_sudo is on.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -1028,7 +1028,7 @@ Reconcile a target Pi-hole towards a source. Runs as a dry-run plan by default; 
 | `categories` | string | No | Comma-separated categories to compare. Default: all of groups, lists, domains, clients, local_dns, cname. Host-specific and secret config (DHCP, interfaces, passwords, TLS) is never synced. |
 | `confirm_token` | string | No | Token returned by a plan; required for mode=apply. |
 | `mode` | string | No | 'plan' (default, dry-run) or 'apply'. |
-| `prune` | boolean | No | Also delete target entries missing from the source (default false — add/update only). |
+| `prune` | boolean | No | Also delete target entries missing from the source (default false: add and update only). A group that rules, lists or clients kept on the target still belong to is never deleted: the sync refuses and names them. |
 | `snapshot` | boolean | No | Export a teleporter backup of the target before applying (default true). |
 | `source` | string | No | Source-of-truth instance name. Default: the first configured instance. |
 
