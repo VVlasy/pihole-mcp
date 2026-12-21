@@ -60,7 +60,11 @@ func RegisterUpdate(s *server.MCPServer, r *pihole.Registry) {
 
 func actionUpdateHandler(r *pihole.Registry) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		if !req.GetBool("confirm", false) {
+		confirm, err := boolArg(req, "confirm", false)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if !confirm {
 			return mcp.NewToolResultError("pihole_action_update requires confirm=true: it interrupts DNS on the target while Pi-hole restarts"), nil
 		}
 		c, err := getInstance(req, r)

@@ -41,6 +41,13 @@ func TestActionUpdate_RequiresConfirm(t *testing.T) {
 			t.Errorf("args %v: expected a confirm refusal, got: %s", args, text)
 		}
 	}
+	// A value that is not true or false must be refused, not read as false or true.
+	for _, v := range []any{"yes", 1} {
+		text := callToolExpectError(t, actionUpdateHandler, c, map[string]any{"confirm": v})
+		if !strings.Contains(text, "confirm") || strings.Contains(text, "no SSH update channel") {
+			t.Errorf("confirm=%v: expected a refusal of the value, got: %s", v, text)
+		}
+	}
 }
 
 func TestActionUpdate_NoChannel(t *testing.T) {
