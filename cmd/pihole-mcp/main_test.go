@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -195,6 +196,78 @@ func TestRunCheckReportsUnreachableInstance(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("output does not mention %q, so the user cannot tell which instance failed:\n%s", want, got)
 		}
+	}
+}
+
+// TestRunCheckNamesCustomHeaders: -check names the custom headers it read for
+// an instance, so an operator can tell the variable or file took effect, and
+// never prints their values, which are proxy credentials.
+func TestRunCheckNamesCustomHeaders(t *testing.T) {
+	address := freeAddress(t)
+	t.Setenv("PIHOLE_URL", "http://"+address)
+	t.Setenv("PIHOLE_PASSWORD", "test")
+	t.Setenv("PIHOLE_MAX_RETRIES", "0")
+	t.Setenv("PIHOLE_CUSTOM_HEADERS", "CF-Access-Client-Secret: SECRET-VALUE\nCF-Access-Client-Id: ID-VALUE")
+
+	var out strings.Builder
+	runCheck(&out)
+
+	got := out.String()
+	if !strings.Contains(got, "custom headers: Cf-Access-Client-Id, Cf-Access-Client-Secret (values not shown)") {
+		t.Errorf("-check does not name the custom headers in order:\n%s", got)
+	}
+	for _, secret := range []string{"SECRET-VALUE", "ID-VALUE"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("-check printed a custom header value %q:\n%s", secret, got)
+		}
+	}
+}
+
+// TestRunCheckExplainsRefusals: -check tells a proxy's refusal from Pi-hole's,
+// since they need different fixes, and says which.
+func TestRunCheckExplainsRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		refuse  func(w http.ResponseWriter)
+		want    string
+		notWant string
+	}{
+		"a proxy refuses the login": {
+			refuse: func(w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "text/plain")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte("Unauthorized"))
+			},
+			want:    "PIHOLE_CUSTOM_HEADERS",
+			notWant: "Check PIHOLE_PASSWORD",
+		},
+		"Pi-hole refuses the password": {
+			refuse: func(w http.ResponseWriter) {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"session":{"valid":false,"totp":false,"sid":null,"validity":-1,"message":"password incorrect"}}`))
+			},
+			want:    "Check PIHOLE_PASSWORD",
+			notWant: "PIHOLE_CUSTOM_HEADERS",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { tc.refuse(w) }))
+			defer srv.Close()
+			t.Setenv("PIHOLE_URL", srv.URL)
+			t.Setenv("PIHOLE_PASSWORD", "test")
+			t.Setenv("PIHOLE_MAX_RETRIES", "0")
+
+			var out strings.Builder
+			if runCheck(&out) {
+				t.Fatal("runCheck passed against a refusing server")
+			}
+			got := out.String()
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("-check output lacks %q:\n%s", tc.want, got)
+			}
+			if strings.Contains(got, tc.notWant) {
+				t.Errorf("-check output gives the other refusal's advice, %q:\n%s", tc.notWant, got)
+			}
+		})
 	}
 }
 

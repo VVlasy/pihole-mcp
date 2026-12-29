@@ -306,6 +306,7 @@ func TestConfigVarsReachServerJSON(t *testing.T) {
 		"PIHOLE_BACKUP_DIR":           "an optional host path most users never set, and a path that does not exist fails startup; documented in the README instead",
 		"PIHOLE_SSH_KEY_FILE":         "only for pihole_action_update, which needs per-instance _SSH_ADDR that a registry form cannot express; documented in the README instead",
 		"PIHOLE_SSH_KNOWN_HOSTS":      "only for pihole_action_update, alongside PIHOLE_SSH_KEY_FILE; documented in the README instead",
+		"PIHOLE_CUSTOM_HEADERS_FILE":  "a path inside the container, which needs a volume mount the form cannot express, and a missing or empty file fails startup; PIHOLE_CUSTOM_HEADERS is listed, and the README documents both",
 	}
 
 	source, err := os.ReadFile("config.go")

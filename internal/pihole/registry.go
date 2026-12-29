@@ -2,6 +2,7 @@ package pihole
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -10,6 +11,9 @@ type InstanceConfig struct {
 	Name     string
 	URL      string
 	Password string
+	// CustomHeaders are attached to every request to this instance, including
+	// the login, for reverse proxies that authenticate the server.
+	CustomHeaders http.Header
 	// SSHAddr and SSHUser enable RunUpdate for this instance (update.go).
 	SSHAddr string
 	SSHUser string
@@ -33,7 +37,7 @@ func NewRegistry(instances []InstanceConfig, opts ...Option) *Registry {
 		order:   make([]string, 0, len(instances)),
 	}
 	for _, ic := range instances {
-		clientOpts := append([]Option{WithName(ic.Name), withSSHTarget(ic.SSHAddr, ic.SSHUser)}, opts...)
+		clientOpts := append([]Option{WithName(ic.Name), WithCustomHeaders(ic.CustomHeaders), withSSHTarget(ic.SSHAddr, ic.SSHUser)}, opts...)
 		r.clients[ic.Name] = New(ic.URL, ic.Password, clientOpts...)
 		r.order = append(r.order, ic.Name)
 	}
